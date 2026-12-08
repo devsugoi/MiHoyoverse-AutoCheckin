@@ -36,6 +36,8 @@ class Base(object):
         }
         if game == 'ZZZ':
             header['x-rpc-signgame'] = 'zzz' # 11/10/2024 - additional request header for successful response
+        if game == 'PP':
+            header['x-rpc-signgame'] = 'hyg' # 12/8/2026 - additional request header for successful response
         return header
 
 
@@ -95,6 +97,8 @@ class Sign(Base):
         role_list = user_game_roles.get('data', {}).get('list', [])
         if game == 'HSR': # HSR is a special case as it uses different keys for the role list
             role_list = [user_game_roles.get('data', {}).get('user_info', [])]
+        if game == 'PP': # Petit Planet is a special case as it uses different keys for the role list
+            role_list = [user_game_roles.get('data', {}).get('user_info', {})]
         # role list empty
         if not role_list:
             raise Exception(user_game_roles.get('message', 'Role list empty'))
@@ -121,7 +125,7 @@ class Sign(Base):
                     index = i
 
         self._region_name = role_list[index].get('region_name', 'NA')
-        self._uid = role_list[index].get('game_uid', 'NA')
+        self._uid = role_list[index].get('game_uid', 'NA') or role_list[index].get('uid', 'NA')
         self._level = role_list[index].get('level', 'NA')
         self._nick_name = role_list[index].get('nickname', 'NA')            
 
@@ -136,6 +140,7 @@ class Sign(Base):
         try:
             response = req.request(
                 'get', info_url, headers=self.get_header(game=game)).text
+            log.debug('Info response body: %s', response)
             return req.to_python(response)
         except Exception:
             log.error('failure in get_info')

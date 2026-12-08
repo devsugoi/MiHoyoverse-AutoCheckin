@@ -12,6 +12,7 @@ GAME_NAMES = {
     'ZZZ': 'Zenless Zone Zero',
     'HI3': 'Honkai Impact 3',
     'HSR': 'Honkai Star Rail',
+    'PP': 'Petit Planet',
 }
 
 if __name__ == '__main__':
@@ -36,7 +37,7 @@ if __name__ == '__main__':
     #         e.g. cookie1text#cookie2text
     
     # A game is only checked in when its cookie env var exists and is non-empty
-    GAMES = [game for game in ('GI', 'ZZZ', 'HI3', 'HSR')
+    GAMES = [game for game in ('GI', 'ZZZ', 'HI3', 'HSR', 'PP')
              if os.getenv(f'{game}_OS_COOKIE')]
 
     # os.getenv returns None when the var is missing, so bool() covers both
