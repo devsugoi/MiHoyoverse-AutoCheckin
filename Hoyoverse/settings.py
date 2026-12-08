@@ -129,6 +129,7 @@ class HttpRequest(object):
 req = HttpRequest()
 CONFIG = _Config()
 log.setLevel(CONFIG.LOG_LEVEL)
+logging.getLogger('urllib3').setLevel(logging.WARNING)
 
 MESSAGE_TEMPLATE = '''
     {today:#^28}
