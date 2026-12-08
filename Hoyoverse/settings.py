@@ -81,9 +81,7 @@ class _Config:
     PP_GAME_BIZ = 'planet'
     PP_OS_REFERER_URL = 'https://act.hoyolab.com/planet/mx-community/signin/index.html?#/pages/index?act_id={}&biz={}'.format(PP_OS_ACT_ID, PP_GAME_BIZ)
     PP_OS_REWARD_URL = 'https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/home?lang={}&act_id={}'.format(LANG, PP_OS_ACT_ID)
-    
     PP_OS_ROLE_URL = 'https://bbs-api-os.hoyolab.com/community/painter/wapi/user/full?t=1796720818784'
-    
     PP_OS_INFO_URL = 'https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/info?lang={}&act_id={}'.format(LANG, PP_OS_ACT_ID)
     PP_OS_SIGN_URL = 'https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/sign'
     PP_WB_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_0_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E150'

@@ -4,7 +4,7 @@ import re
 from settings import log, CONFIG, req
 
 # What each game calls the player, used in the check-in status message
-JOB_TITLES = {'GI': 'Traveler', 'ZZZ': 'Proxy', 'HSR': 'Trailblazer', 'HI3': 'Captain'}
+JOB_TITLES = {'GI': 'Traveler', 'ZZZ': 'Proxy', 'HSR': 'Trailblazer', 'HI3': 'Captain', 'PP': 'Planet Tender'}
 
 # HoYoLAB retcodes that mean the cookie can no longer authenticate:
 #   -100  = cookies are not valid / expired
