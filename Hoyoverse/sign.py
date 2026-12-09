@@ -1,7 +1,7 @@
 import time
 import json
 import re
-from settings import log, CONFIG, req
+from settings import log, CONFIG, req, NetworkError
 
 # What each game calls the player, used in the check-in status message
 JOB_TITLES = {'GI': 'Traveler', 'ZZZ': 'Proxy', 'HSR': 'Trailblazer', 'HI3': 'Captain', 'PP': 'Planet Tender'}
@@ -47,6 +47,8 @@ class Roles(Base):
             response = req.to_python(req.request(
                 'get', getattr(CONFIG, f'{game}_OS_REWARD_URL'),
                 headers=self.get_header(game=game)).text)
+        except NetworkError:
+            raise
         except json.JSONDecodeError as e:
             log.error(f'get_awards response was not valid JSON: {e}')
             return {}
@@ -63,6 +65,8 @@ class Roles(Base):
             response = req.to_python(req.request(
                 'get', getattr(CONFIG, f'{game}_OS_ROLE_URL'),
                 headers=self.get_header(game=game)).text)
+        except NetworkError:
+            raise
         except Exception as e:
             log.error(f'get_roles request failed: {e}')
         return response
@@ -142,6 +146,8 @@ class Sign(Base):
                 'get', info_url, headers=self.get_header(game=game)).text
             log.debug('Info response body: %s', response)
             return req.to_python(response)
+        except NetworkError:
+            raise
         except Exception:
             log.error('failure in get_info')
             # let the per-account handler in checkin.py log it and count the failure

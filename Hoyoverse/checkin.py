@@ -1,6 +1,7 @@
 import os
+import time
 from dotenv import load_dotenv
-from settings import log, CONFIG
+from settings import log, CONFIG, NetworkError, is_online, is_network_error
 from sign import Sign, CookieExpired
 from notify import Notify
 
@@ -15,42 +16,38 @@ GAME_NAMES = {
     'PP': 'Petit Planet',
 }
 
-if __name__ == '__main__':
-    log.info(f'Hoyo Check-In Helper v{CONFIG.GIH_VERSION}')
-    log.info('If you fail to check in, please try to update!')
-    
-    notify = Notify()
+
+def _truthy(value: str | None) -> bool:
+    return (value or '').strip().lower() in ('1', 'true', 'yes')
+
+
+def _env_number(name: str, default, cast):
+    raw = os.getenv(name)
+    if raw is None or str(raw).strip() == '':
+        return default
+    try:
+        return cast(raw)
+    except (TypeError, ValueError):
+        log.error(f'Invalid {name}={raw!r}, using {default}')
+        return default
+
+
+def _send_crash(notify: Notify, error) -> None:
+    try:
+        notify.send(status='CRASHED', msg=f'@everyone Check-in run crashed: {error}', embed=False)
+    except Exception as notify_error:
+        log.error(f'Failed to send crash notification: {notify_error}')
+
+
+def run_checkin(notify: Notify, games: list, allow_summary: bool, abort_on_network: bool) -> int:
     msg_list = []
-    ret = success_num = fail_num = 0
-    
-    """
-    HoYoLAB Community's COOKIE
-    :param OS_COOKIE: HoYoLAB cookie(s) for one or more accounts.
-        Separate cookies for multiple accounts with the hash symbol #
-        e.g. cookie1text#cookie2text
-        Do not surround cookies with quotes "" if using Github Secrets.
-    """
-    # Github Actions -> Settings -> Secrets
-    # Ensure that the Name is exactly: OS_COOKIE
-    # Value should look like: login_ticket=xxx; account_id=696969; cookie_token=xxxxx; ltoken=xxxx; ltuid=696969; mi18nLang=en-us; _MHYUUID=xxx
-    #         Separate cookies for multiple accounts with the hash symbol #
-    #         e.g. cookie1text#cookie2text
-    
-    # A game is only checked in when its cookie env var exists and is non-empty
-    GAMES = [game for game in ('GI', 'ZZZ', 'HI3', 'HSR', 'PP')
-             if os.getenv(f'{game}_OS_COOKIE')]
-
-    # os.getenv returns None when the var is missing, so bool() covers both
-    # an unset and an empty DISCORD_WEBHOOK_SUMMARY
-    allow_summary = bool(os.getenv('DISCORD_WEBHOOK_SUMMARY'))
-
-
+    ret = 0
     total_success_num: int = 0
     total_fail_num: int = 0
     msg_summary = ''
     expired_accounts = []
     try:
-        for game in GAMES:
+        for game in games:
             OS_COOKIE = os.getenv(f'{game}_OS_COOKIE')
             if not OS_COOKIE:
                 log.error("Cookie not set properly, please read a documentation on how to set and format your cookie.")
@@ -72,6 +69,13 @@ if __name__ == '__main__':
                     log.error(f'Cookie expired for {game} account NO.{i}: {e}')
                     msg_list.append(f'Cookie expired for this account ({e}).')
                     expired_accounts.append(f'{game} NO.{i}')
+                    fail_num = fail_num + 1
+                except NetworkError:
+                    if abort_on_network:
+                        raise
+                    log.debug('Error occurred during sign-in process:')
+                    log.debug('Network error')
+                    msg_list.append('Failed to check in this account.')
                     fail_num = fail_num + 1
                 except Exception as e:
                     log.debug('Error occurred during sign-in process:')
@@ -108,16 +112,87 @@ if __name__ == '__main__':
                 msg=f'@everyone Cookie expired for: {", ".join(expired_accounts)}. '
                     'Log in to hoyolab.com again and update the cookie in .env.',
                 isSummary=allow_summary, embed=False)
+    except NetworkError:
+        raise
     except Exception as e:
+        if abort_on_network and is_network_error(e):
+            raise NetworkError(str(e)) from e
         log.error('An error occurred during the check-in process:')
         log.error(e)
         ret = 1
         # still try to tell Discord - a silent crash on a headless Pi would
         # otherwise go unnoticed until rewards stop arriving
-        try:
-            notify.send(status='CRASHED', msg=f'@everyone Check-in run crashed: {e}', embed=False)
-        except Exception as notify_error:
-            log.error(f'Failed to send crash notification: {notify_error}')
+        _send_crash(notify, e)
+
+    return ret
+
+
+if __name__ == '__main__':
+    log.info(f'Hoyo Check-In Helper v{CONFIG.GIH_VERSION}')
+    log.info('If you fail to check in, please try to update!')
+    
+    notify = Notify()
+    
+    """
+    HoYoLAB Community's COOKIE
+    :param OS_COOKIE: HoYoLAB cookie(s) for one or more accounts.
+        Separate cookies for multiple accounts with the hash symbol #
+        e.g. cookie1text#cookie2text
+        Do not surround cookies with quotes "" if using Github Secrets.
+    """
+    # Github Actions -> Settings -> Secrets
+    # Ensure that the Name is exactly: OS_COOKIE
+    # Value should look like: login_ticket=xxx; account_id=696969; cookie_token=xxxxx; ltoken=xxxx; ltuid=696969; mi18nLang=en-us; _MHYUUID=xxx
+    #         Separate cookies for multiple accounts with the hash symbol #
+    #         e.g. cookie1text#cookie2text
+    
+    # A game is only checked in when its cookie env var exists and is non-empty
+    GAMES = [game for game in ('GI', 'ZZZ', 'HI3', 'HSR', 'PP')
+             if os.getenv(f'{game}_OS_COOKIE')]
+
+    # os.getenv returns None when the var is missing, so bool() covers both
+    # an unset and an empty DISCORD_WEBHOOK_SUMMARY
+    allow_summary = bool(os.getenv('DISCORD_WEBHOOK_SUMMARY'))
+    network_retry = _truthy(os.getenv('NETWORK_RETRY'))
+    retry_interval_min = max(1, _env_number('NETWORK_RETRY_INTERVAL_MINUTES', 15, int))
+    retry_max_hours = _env_number('NETWORK_RETRY_MAX_HOURS', 12, float)
+
+    if not network_retry:
+        ret = run_checkin(notify, GAMES, allow_summary, abort_on_network=False)
+    else:
+        log.info(
+            f'Network retry enabled: every {retry_interval_min} min, '
+            f'give up after {retry_max_hours} hour(s)'
+        )
+        deadline = time.monotonic() + retry_max_hours * 3600
+        sleep_seconds = retry_interval_min * 60
+        ret = 1
+        while True:
+            if not is_online():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    err = NetworkError(
+                        f'No internet after {retry_max_hours} hour(s); giving up'
+                    )
+                    log.error(err)
+                    _send_crash(notify, err)
+                    break
+                log.info(f'No internet, retrying in {retry_interval_min} minutes...')
+                time.sleep(min(sleep_seconds, remaining))
+                continue
+            try:
+                ret = run_checkin(notify, GAMES, allow_summary, abort_on_network=True)
+                break
+            except NetworkError as e:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    log.error(f'Network error after {retry_max_hours} hour(s); giving up: {e}')
+                    _send_crash(notify, e)
+                    break
+                log.info(
+                    f'Network error during check-in, retrying in {retry_interval_min} minutes...'
+                )
+                time.sleep(min(sleep_seconds, remaining))
 
     if ret != 0:
         log.error('program terminated with errors')

@@ -21,6 +21,8 @@ A game is only checked in when its cookie variable is set — just leave out the
 2. It claims the daily reward and collects the result (reward name, monthly check-in count, account info).
 3. It sends a Discord notification with the per-account details, a color-coded summary (green = all good, yellow = something failed), and pings `@everyone` if any sign-in failed.
 
+If `NETWORK_RETRY` is enabled and the machine has no internet (or loses it mid-run), the script waits `NETWORK_RETRY_INTERVAL_MINUTES` and retries the full check-in instead of failing every account. Discord is only notified after a completed run, or once if the wait exceeds `NETWORK_RETRY_MAX_HOURS`.
+
 ## Requirements
 
 - Python 3.11+
@@ -44,6 +46,9 @@ Create a `.env` file in the project root (or set the variables as environment va
 | `PUSH_CONFIG` | optional | JSON config for pushing to a custom notification API (see [notify.py](Hoyoverse/notify.py)). |
 | `BIRTHDAYS` | for birthday helper | Birthday/announcement entries, separated by `#` (format below). |
 | `DEBUG` | optional | Set to any non-empty value to enable verbose debug logging. |
+| `NETWORK_RETRY` | optional | Set to `1`, `true`, or `yes` to wait and retry the whole check-in when there is no internet. Off by default. |
+| `NETWORK_RETRY_INTERVAL_MINUTES` | optional | Minutes to wait between retries when `NETWORK_RETRY` is on. Default: `15`. |
+| `NETWORK_RETRY_MAX_HOURS` | optional | Stop waiting/retrying after this many hours so a midnight cron does not overlap the next day. Default: `12`. |
 
 ### Getting your cookie
 

@@ -2,15 +2,17 @@
 import logging
 import json
 import os
+import socket
 import time
 import requests
 from dotenv import load_dotenv
 from logging.handlers import RotatingFileHandler
-from requests.exceptions import HTTPError
+from requests.exceptions import ConnectionError, HTTPError, Timeout
+from urllib.parse import urlparse
 
 load_dotenv()
 
-__all__ = ['log', 'CONFIG', 'req']
+__all__ = ['log', 'CONFIG', 'req', 'NetworkError', 'is_online', 'is_network_error']
 
 _LOG_FORMAT = '%(asctime)s %(levelname)s %(message)s'
 _LOG_DATEFMT = '%Y-%m-%dT%H:%M:%S'
@@ -86,6 +88,31 @@ class _Config:
     PP_OS_SIGN_URL = 'https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/sign'
     PP_WB_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_0_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E150'
 
+class NetworkError(Exception):
+    """DNS / TCP / no-internet failure talking to HoYoLAB (or Discord)."""
+
+
+_NETWORK_HINTS = (
+    'failed to resolve',
+    'name or service not known',
+    'temporary failure in name resolution',
+    'network is unreachable',
+    'no route to host',
+    'connection refused',
+    'connection reset',
+    'nodename nor servname',
+)
+
+
+def is_network_error(exc: BaseException) -> bool:
+    if isinstance(exc, NetworkError):
+        return True
+    if isinstance(exc, (ConnectionError, Timeout)):
+        return True
+    msg = str(exc).lower()
+    return any(hint in msg for hint in _NETWORK_HINTS)
+
+
 class HttpRequest(object):
     def __init__(self):
         # one shared session so TLS connections are reused across requests
@@ -104,6 +131,8 @@ class HttpRequest(object):
         kwargs.setdefault('timeout', 30)  # don't let a hung connection stall the whole run
         # retries up to max_retry extra times; the for/else returns the response
         # as soon as one attempt completes without raising
+        last_error = None
+        last_was_network = False
         for i in range(max_retry + 1):
             try:
                 # drop cookies the server set on earlier responses so they can't
@@ -113,9 +142,13 @@ class HttpRequest(object):
                     data=data, json=json, headers=headers, **kwargs)
                 response.raise_for_status()  # treat 4xx/5xx as failures so they get retried
             except HTTPError as e:
+                last_error = e
+                last_was_network = False
                 log.error(f'HTTP error:\n{e}')
                 log.error(f'The NO.{i + 1} request failed, retrying...')
             except Exception as e:
+                last_error = e
+                last_was_network = is_network_error(e)
                 log.error(f'Unknown error:\n{e}')
                 log.error(f'The NO.{i + 1} request failed, retrying...')
             else:
@@ -123,6 +156,10 @@ class HttpRequest(object):
             if i < max_retry:
                 time.sleep(2 * (i + 1))  # brief backoff so transient network blips can clear
 
+        if last_was_network:
+            raise NetworkError(
+                f'All {max_retry + 1} HTTP requests failed: {last_error}'
+            ) from last_error
         raise Exception(f'All {max_retry + 1} HTTP requests failed, die.')
 
 
@@ -130,6 +167,16 @@ req = HttpRequest()
 CONFIG = _Config()
 log.setLevel(CONFIG.LOG_LEVEL)
 logging.getLogger('urllib3').setLevel(logging.WARNING)
+
+
+def is_online(timeout: float = 5) -> bool:
+    """True when a HoYoLAB host can be reached on 443 (DNS + TCP)."""
+    host = urlparse(CONFIG.GI_OS_ROLE_URL).hostname or 'api-os-takumi.mihoyo.com'
+    try:
+        socket.create_connection((host, 443), timeout=timeout).close()
+        return True
+    except OSError:
+        return False
 
 MESSAGE_TEMPLATE = '''
     {today:#^28}
